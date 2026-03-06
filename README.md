@@ -56,7 +56,7 @@ We run three workloads: **balanced** (everyone similar), **burst attack** (one h
 
 ```bash
 py load_test.py       # Sends requests, writes one row per request to benchmark_results.csv
-py -m analysis.plots  # Reads the CSV and saves all graphs to analysis_outputs/
+py -m analysis.plots  # Reads the CSV and saves graphs to analysis_outputs/
 ```
 
 For a clear comparison of all three policies, use stub mode and run `load_test.py` three times (once per policy). See `docs/ANALYSIS_GRAPHS.md` for the exact steps.
@@ -85,9 +85,9 @@ Default numbers: quotas **40k / 40k / 20k** for A / B / C, global cap **100k**, 
 | **Burst attack** | With FairKV, the victim (B) has a lower bar than with LRU. |
 | **Idle borrowing** | Both A and B get reasonable latency when one was borrowing and then gave capacity back. |
 
-![P95 balanced](analysis_outputs/p95_latency_balanced_workload.png)  
-![P95 burst](analysis_outputs/p95_latency_burst_attack.png)  
-![P95 idle](analysis_outputs/p95_latency_idle_borrowing.png)
+![P95 balanced](docs/screenshots/p95_latency_balanced_workload.png)  
+![P95 burst](docs/screenshots/p95_latency_burst_attack.png)  
+![P95 idle](docs/screenshots/p95_latency_idle_borrowing.png)
 
 ---
 
@@ -101,9 +101,9 @@ Default numbers: quotas **40k / 40k / 20k** for A / B / C, global cap **100k**, 
 | **Burst attack** | Attacker (A) has many evictions; victim (B) has few or none with FairKV. |
 | **Idle borrowing** | A has evictions when B wakes up (reclaim); B has few or none. |
 
-![Evictions balanced](analysis_outputs/evictions_balanced_workload.png)  
-![Evictions burst](analysis_outputs/evictions_burst_attack.png)  
-![Evictions idle](analysis_outputs/evictions_idle_borrowing.png)
+![Evictions balanced](docs/screenshots/evictions_balanced_workload.png)  
+![Evictions burst](docs/screenshots/evictions_burst_attack.png)  
+![Evictions idle](docs/screenshots/evictions_idle_borrowing.png)
 
 ---
 
@@ -117,9 +117,9 @@ Default numbers: quotas **40k / 40k / 20k** for A / B / C, global cap **100k**, 
 | **Burst attack** | Rises when the attacker runs; can dip when the victim runs and the attacker is evicted. |
 | **Idle borrowing** | High when only A is active (A borrows); can drop when B activates and A’s borrowed part is reclaimed. |
 
-![Global balanced](analysis_outputs/global_usage_balanced_workload.png)  
-![Global burst](analysis_outputs/global_usage_burst_attack.png)  
-![Global idle](analysis_outputs/global_usage_idle_borrowing.png)
+![Global balanced](docs/screenshots/global_usage_balanced_workload.png)  
+![Global burst](docs/screenshots/global_usage_burst_attack.png)  
+![Global idle](docs/screenshots/global_usage_idle_borrowing.png)
 
 ---
 
@@ -133,9 +133,9 @@ Default numbers: quotas **40k / 40k / 20k** for A / B / C, global cap **100k**, 
 | **Burst attack** | A goes above 40k then drops back; B stays below 40k. |
 | **Idle borrowing** | A above 40k (borrowing), then A drops back to 40k when B becomes active. |
 
-![Tenant vs quota balanced](analysis_outputs/tenant_usage_vs_quota_balanced_workload_fairkv_quota_borrow.png)  
-![Tenant vs quota burst](analysis_outputs/tenant_usage_vs_quota_burst_attack_fairkv_quota_borrow.png)  
-![Tenant vs quota idle](analysis_outputs/tenant_usage_vs_quota_idle_borrowing_fairkv_quota_borrow.png)
+![Tenant vs quota balanced](docs/screenshots/tenant_usage_vs_quota_balanced_workload_fairkv_quota_borrow.png)  
+![Tenant vs quota burst](docs/screenshots/tenant_usage_vs_quota_burst_attack_fairkv_quota_borrow.png)  
+![Tenant vs quota idle](docs/screenshots/tenant_usage_vs_quota_idle_borrowing_fairkv_quota_borrow.png)
 
 **Reading the idle-borrowing graph:** A **rise** = a request finished and added KV. A **fall** = eviction or reclaim removed KV. **Above 40k** = borrowing; **back to 40k or below** = reclaim. Around 25k seconds, A and B both rise because both had a request complete around the same time (same clock, not one causing the other). Simple version: two kids sharing a toy box — rise = kid added toys, fall = we took toys out; both rise at 25k because both “finished a game” at that time.
 
@@ -151,9 +151,9 @@ Default numbers: quotas **40k / 40k / 20k** for A / B / C, global cap **100k**, 
 | **Burst attack** | A’s line spikes (e.g. 8k–17k) then decays to 0; B stays at 0. |
 | **Idle borrowing** | A’s line goes up (A borrows), then drops to 0 when B starts (reclaim). B stays at 0. |
 
-![Borrowed balanced](analysis_outputs/borrowed_kv_balanced_workload_fairkv_quota_borrow.png)  
-![Borrowed burst](analysis_outputs/borrowed_kv_burst_attack_fairkv_quota_borrow.png)  
-![Borrowed idle](analysis_outputs/borrowed_kv_idle_borrowing_fairkv_quota_borrow.png)
+![Borrowed balanced](docs/screenshots/borrowed_kv_balanced_workload_fairkv_quota_borrow.png)  
+![Borrowed burst](docs/screenshots/borrowed_kv_burst_attack_fairkv_quota_borrow.png)  
+![Borrowed idle](docs/screenshots/borrowed_kv_idle_borrowing_fairkv_quota_borrow.png)
 
 ---
 
@@ -182,7 +182,7 @@ FairKV/
 ├── load_test.py          # Benchmark runner → benchmark_results.csv
 ├── analysis/
 │   ├── __init__.py
-│   └── plots.py          # CSV → analysis_outputs/*.png
+│   └── plots.py          # CSV → analysis_outputs/*.png (copy to docs/screenshots/ for README)
 ├── docs/
 │   ├── ANALYSIS_GRAPHS.md
 │   └── screenshots/      # Optional portfolio images
