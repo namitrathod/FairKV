@@ -1,0 +1,19 @@
+global_kv_capacity: 100000
+
+tenants:
+  tenant_A: 40000
+  tenant_B: 40000
+  tenant_C: 20000
+
+policy:
+  enable_quotas: true
+  enable_borrowing: true
+  borrowing_limit_factor: 1.5
+
+remote_llm:
+  provider: openai
+  model: gpt-4o-mini
+  # Set enabled: false to use stub (no API calls) for clearer benchmark graphs
+  enabled: true
+
+

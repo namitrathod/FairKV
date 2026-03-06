@@ -1,0 +1,15 @@
+# FairKV API (Docker / server)
+fastapi>=0.100.0
+uvicorn[standard]>=0.22.0
+pyyaml>=6.0
+openai>=1.0.0
+prometheus-fastapi-instrumentator>=6.0.0
+
+# Optional: for local load_test and analysis (not required in container)
+# httpx
+# matplotlib
+# numpy
+# pandas
+
+# Testing (pip install pytest; run: pytest tests/)
+# pytest>=7.0.0
