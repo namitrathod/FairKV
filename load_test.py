@@ -19,7 +19,7 @@ API_URL = "http://127.0.0.1:8000/generate"
 # - "lru_baseline"        -> ENABLE_QUOTAS = False
 # - "strict_quota"        -> ENABLE_QUOTAS = True, ENABLE_BORROWING = False
 # - "fairkv_quota_borrow" -> ENABLE_QUOTAS = True, ENABLE_BORROWING = True
-POLICY_LABEL = "fairkv_quota_borrow"
+POLICY_LABEL = "strict_quota"
 
 # This will be set by each scenario function before issuing requests.
 SCENARIO_LABEL = "unknown"

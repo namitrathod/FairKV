@@ -6,8 +6,8 @@ tenants:
   tenant_C: 20000
 
 policy:
-  enable_quotas: true
-  enable_borrowing: true
+  enable_quotas: True
+  enable_borrowing: True
   borrowing_limit_factor: 1.5
 
 remote_llm:
