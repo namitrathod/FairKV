@@ -1,22 +1,38 @@
 # FairKV: Fair KV-Cache for Multi-Tenant LLM Inference
 
-When many users (tenants) share one LLM, a heavy user can hog the cache and slow everyone else. **FairKV** gives each tenant a fair share, lets them borrow when others are idle, and takes that borrowed share back when the other tenant needs it.
+**When many users share one LLM, a heavy user can hog the cache and slow everyone else.** FairKV gives each tenant a fair share, lets them borrow when others are idle, and reclaims that share when the other tenant needs it—so you get fairness and better utilization in one layer.
 
 ---
 
-## What FairKV Does
+## Why This Matters
 
-- **Quotas** — Each tenant gets a limit (e.g. 40k tokens). No one can take the whole cache.
-- **Borrowing** — If one tenant is idle, another can use that free space (up to a cap).
-- **Reclaim** — When the idle tenant wakes up, their share is given back; the borrower’s extra usage is evicted.
-- **Metrics** — Latency, evictions, and usage per tenant so you can see fairness in action.
-- **Runs with** — OpenAI (or stub mode for cheap local benchmarks). Docker + config-driven.
+In multi-tenant LLM serving, the **KV cache** (key–value cache) is the memory that holds attention keys and values during generation. If one tenant sends a burst of long requests, it can fill the shared cache and evict others’ data—leading to high latency and unfairness. FairKV adds:
+
+| Feature | What it does |
+|--------|----------------|
+| **Quotas** | Each tenant gets a guaranteed slice (e.g. 40k / 40k / 20k tokens). No one can take the whole pool. |
+| **Borrowing** | When a tenant is idle, others can use that free space (up to a cap). Idle capacity isn’t wasted. |
+| **Reclaim** | When the idle tenant wakes up, their share is given back; the borrower’s extra usage is evicted. |
+| **Metrics** | Per-tenant latency, evictions, and usage so you can see fairness in action. |
+
+Runs with **OpenAI** (or stub mode for local benchmarks). **Docker** + **config-driven**.
 
 ---
 
 ## Quick Start
 
-**Run locally**
+**1. Run with Docker (recommended)**
+
+```bash
+docker build -t fairkv .
+docker run -p 8000:8000 --env-file .env fairkv
+```
+
+Create a `.env` with `OPENAI_API_KEY=your_key` (see `.env.example`). Set `remote_llm.enabled: false` in `config.yaml` for stub mode (no API calls).
+
+![Docker build](screenshots/docker_build.png)
+
+**2. Run locally**
 
 ```bash
 pip install -r requirements.txt
@@ -25,75 +41,89 @@ uvicorn main:app --reload
 
 Open **http://127.0.0.1:8000/docs** for the API UI.
 
-**Run in Docker**
-
-```bash
-docker build -t fairkv .
-docker run -p 8000:8000 -e OPENAI_API_KEY=your_key fairkv
-```
-
-**Configure** — Edit `config.yaml` for quotas, policy (enable/disable quotas and borrowing), and which LLM to use. Set `remote_llm.enabled: false` to use stub mode (no API calls) for benchmarks.
+![FastAPI running](screenshots/fastapi_uvicorn_running.png)
 
 ---
 
-## API in One Sentence
+## API at a Glance
 
-**POST /generate** with `tenant_id`, `prompt`, and `max_tokens`. You get back the generated text plus fairness metrics (usage, evictions, latency). See the Swagger page for the full shape.
+**POST /generate** — Send `tenant_id`, `prompt`, and `max_tokens`. You get back the generated text plus fairness metrics: usage, evictions, latency, and more.
+
+![Swagger UI](screenshots/swagger_ui.png)
+
+![Generate endpoint response](screenshots/generate_endpoint_response.png)
+
+All metrics (tenant usage, quota, borrowed KV, evictions, global usage) are in the response so you can log or monitor fairness in production.
 
 ---
 
 ## How We Evaluate It
 
-We compare three ways of managing the cache:
+We compare three cache policies on the same workloads:
 
-- **LRU** — No quotas; whoever used it last can fill the cache.
-- **Strict quota** — Everyone has a limit; no borrowing.
+- **LRU baseline** — No quotas; whoever used it last can fill the cache.
+- **Strict quota** — Per-tenant limits; no borrowing.
 - **FairKV** — Quotas + borrowing + reclaim.
 
-We run three workloads: **balanced** (everyone similar), **burst attack** (one heavy tenant, one light), and **idle borrowing** (one active, then the other wakes up).
+Workloads:
 
-**Commands**
+- **Balanced** — All tenants send similar traffic.
+- **Burst attack** — One heavy tenant (attacker), one light (victim).
+- **Idle borrowing** — One tenant active, then the other wakes up (tests reclaim).
+
+**Run the load test** (with API server running):
 
 ```bash
-py load_test.py       # Sends requests, writes one row per request to benchmark_results.csv
-py -m analysis.plots  # Reads the CSV and saves graphs to analysis_outputs/
+py load_test.py
 ```
 
-For a clear comparison of all three policies, use stub mode and run `load_test.py` three times (once per policy). See `docs/ANALYSIS_GRAPHS.md` for the exact steps.
+Each run appends rows to `benchmark_results.csv`. For a full policy comparison, run the test three times (once per policy: change `config.yaml` and `POLICY_LABEL` in `load_test.py`). See `docs/ANALYSIS_GRAPHS.md` for step-by-step.
+
+![Load test — balanced workload](screenshots/load_test_command_balanced.png)
+
+![Burst attack run](screenshots/burst_attack_run.png)
+
+![Idle borrowing run](screenshots/idle_borrowing.png)
+
+**Generate graphs from the CSV:**
+
+```bash
+py -m analysis.plots
+```
+
+This reads `benchmark_results.csv` and writes all graphs to `analysis_outputs/`. The script also prints fairness metrics (Jain’s index, P50/P95/P99) per policy and scenario.
+
+![Benchmark CSV](screenshots/benchmark_results_csv.png)
+
+![Analysis plots — success](screenshots/analysis_plots_success.png)
 
 ---
 
-## Where the Graphs Come From
+## What Each Graph Shows
 
-Every point on every graph comes from **benchmark_results.csv**. The load test writes one row per successful request (timestamp, tenant, latency, usage, evictions, etc.). The plot script only reads that CSV and draws the lines and bars. So: **run load test → CSV fills up → run plots → graphs**.
-
----
-
-## The Graphs (What Each One Shows)
-
-Default numbers: quotas **40k / 40k / 20k** for A / B / C, global cap **100k**, borrowing up to about **1.5×** quota. Latency in **ms**, time in **seconds**.
-
----
+All graphs are generated from `benchmark_results.csv`. Default setup: quotas **40k / 40k / 20k** (A / B / C), global cap **100k**, borrowing up to ~1.5× quota.
 
 ### 1. P95 Latency
 
-**Meaning:** For each tenant, the 95th percentile of request latency (ms). Lower is better. Fair = no tenant has a much higher bar than the others.
+**Meaning:** 95th percentile request latency (ms) per tenant. Lower is better; fairness means no tenant has a much higher bar.
 
 | Scenario | What you see |
 |----------|----------------|
-| **Balanced** | Bars for A, B, C in a similar range. |
-| **Burst attack** | With FairKV, the victim (B) has a lower bar than with LRU. |
-| **Idle borrowing** | Both A and B get reasonable latency when one was borrowing and then gave capacity back. |
+| **Balanced** | All three policies give similar P95 (system not stressed). |
+| **Burst attack** | Strict quota has lowest P95; FairKV does more eviction/reclaim so may have higher tail latency here. |
+| **Idle borrowing** | FairKV gives lower P95 for both tenants than LRU and strict quota. |
 
-![P95 balanced](docs/screenshots/p95_latency_balanced_workload.png)  
-![P95 burst](docs/screenshots/p95_latency_burst_attack.png)  
-![P95 idle](docs/screenshots/p95_latency_idle_borrowing.png)
+![P95 — balanced](docs/screenshots/p95_latency_balanced_workload.png)
+
+![P95 — burst attack](docs/screenshots/p95_latency_burst_attack.png)
+
+![P95 — idle borrowing](docs/screenshots/p95_latency_idle_borrowing.png)
 
 ---
 
 ### 2. Evictions
 
-**Meaning:** How many times each tenant’s cache was evicted (to make room or to reclaim). Shown as a count per tenant.
+**Meaning:** How many times each tenant’s cache was evicted (to make room or to reclaim). Shown per tenant.
 
 | Scenario | What you see |
 |----------|----------------|
@@ -101,9 +131,11 @@ Default numbers: quotas **40k / 40k / 20k** for A / B / C, global cap **100k**, 
 | **Burst attack** | Attacker (A) has many evictions; victim (B) has few or none with FairKV. |
 | **Idle borrowing** | A has evictions when B wakes up (reclaim); B has few or none. |
 
-![Evictions balanced](docs/screenshots/evictions_balanced_workload.png)  
-![Evictions burst](docs/screenshots/evictions_burst_attack.png)  
-![Evictions idle](docs/screenshots/evictions_idle_borrowing.png)
+![Evictions — balanced](docs/screenshots/evictions_balanced_workload.png)
+
+![Evictions — burst attack](docs/screenshots/evictions_burst_attack.png)
+
+![Evictions — idle borrowing](docs/screenshots/evictions_idle_borrowing.png)
 
 ---
 
@@ -114,18 +146,20 @@ Default numbers: quotas **40k / 40k / 20k** for A / B / C, global cap **100k**, 
 | Scenario | What you see |
 |----------|----------------|
 | **Balanced** | Curve grows then levels or wobbles as entries are evicted. |
-| **Burst attack** | Rises when the attacker runs; can dip when the victim runs and the attacker is evicted. |
-| **Idle borrowing** | High when only A is active (A borrows); can drop when B activates and A’s borrowed part is reclaimed. |
+| **Burst attack** | Rises when attacker runs; can dip when victim runs and attacker is evicted. |
+| **Idle borrowing** | High when only A is active (A borrows); drops when B activates and A’s borrowed part is reclaimed. |
 
-![Global balanced](docs/screenshots/global_usage_balanced_workload.png)  
-![Global burst](docs/screenshots/global_usage_burst_attack.png)  
-![Global idle](docs/screenshots/global_usage_idle_borrowing.png)
+![Global usage — balanced](docs/screenshots/global_usage_balanced_workload.png)
+
+![Global usage — burst attack](docs/screenshots/global_usage_burst_attack.png)
+
+![Global usage — idle borrowing](docs/screenshots/global_usage_idle_borrowing.png)
 
 ---
 
 ### 4. Tenant Usage vs Quota
 
-**Meaning:** Each tenant’s usage over time. The dashed line is their quota (40k or 20k). Above the line = borrowing; dropping back to the line = reclaim.
+**Meaning:** Each tenant’s usage over time. The dashed line is their quota (40k or 20k). **Above the line = borrowing**; **dropping back to the line = reclaim**.
 
 | Scenario | What you see |
 |----------|----------------|
@@ -133,17 +167,19 @@ Default numbers: quotas **40k / 40k / 20k** for A / B / C, global cap **100k**, 
 | **Burst attack** | A goes above 40k then drops back; B stays below 40k. |
 | **Idle borrowing** | A above 40k (borrowing), then A drops back to 40k when B becomes active. |
 
-![Tenant vs quota balanced](docs/screenshots/tenant_usage_vs_quota_balanced_workload_fairkv_quota_borrow.png)  
-![Tenant vs quota burst](docs/screenshots/tenant_usage_vs_quota_burst_attack_fairkv_quota_borrow.png)  
-![Tenant vs quota idle](docs/screenshots/tenant_usage_vs_quota_idle_borrowing_fairkv_quota_borrow.png)
+![Tenant vs quota — balanced (FairKV)](docs/screenshots/tenant_usage_vs_quota_balanced_workload_fairkv_quota_borrow.png)
 
-**Reading the idle-borrowing graph:** A **rise** = a request finished and added KV. A **fall** = eviction or reclaim removed KV. **Above 40k** = borrowing; **back to 40k or below** = reclaim. Around 25k seconds, A and B both rise because both had a request complete around the same time (same clock, not one causing the other). Simple version: two kids sharing a toy box — rise = kid added toys, fall = we took toys out; both rise at 25k because both “finished a game” at that time.
+![Tenant vs quota — burst attack (FairKV)](docs/screenshots/tenant_usage_vs_quota_burst_attack_fairkv_quota_borrow.png)
+
+![Tenant vs quota — idle borrowing (FairKV)](docs/screenshots/tenant_usage_vs_quota_idle_borrowing_fairkv_quota_borrow.png)
+
+**Simple read:** A **rise** = request finished and added KV. A **fall** = eviction or reclaim. **Above 40k** = borrowing; **back to 40k or below** = reclaim.
 
 ---
 
 ### 5. Borrowed KV Over Time
 
-**Meaning:** How much each tenant is using *above* their quota (borrowed from idle capacity). Only non-zero when borrowing is enabled.
+**Meaning:** How much each tenant is using *above* their quota (borrowed from idle capacity). Only non-zero when borrowing is enabled (FairKV).
 
 | Scenario | What you see |
 |----------|----------------|
@@ -151,19 +187,36 @@ Default numbers: quotas **40k / 40k / 20k** for A / B / C, global cap **100k**, 
 | **Burst attack** | A’s line spikes (e.g. 8k–17k) then decays to 0; B stays at 0. |
 | **Idle borrowing** | A’s line goes up (A borrows), then drops to 0 when B starts (reclaim). B stays at 0. |
 
-![Borrowed balanced](docs/screenshots/borrowed_kv_balanced_workload_fairkv_quota_borrow.png)  
-![Borrowed burst](docs/screenshots/borrowed_kv_burst_attack_fairkv_quota_borrow.png)  
-![Borrowed idle](docs/screenshots/borrowed_kv_idle_borrowing_fairkv_quota_borrow.png)
+![Borrowed KV — balanced (FairKV)](docs/screenshots/borrowed_kv_balanced_workload_fairkv_quota_borrow.png)
+
+![Borrowed KV — burst attack (FairKV)](docs/screenshots/borrowed_kv_burst_attack_fairkv_quota_borrow.png)
+
+![Borrowed KV — idle borrowing (FairKV)](docs/screenshots/borrowed_kv_idle_borrowing_fairkv_quota_borrow.png)
 
 ---
 
-## Screenshots for Portfolio / LinkedIn
+### 6. Policy Comparison (LRU vs Strict Quota vs FairKV)
 
-1. Swagger: one successful POST /generate with real output and `llm_provider` / `llm_model` visible.  
-2. Response body: same request, showing metrics.  
-3. Docker: terminal with `docker run ... fairkv` and “Uvicorn running”.
+All three policies are run on the same workloads. The graphs check that the implementation matches the design:
 
-The graphs above can be used as-is or copied to `docs/screenshots/`.
+- **LRU baseline (no quotas):** Borrowed KV is always 0. Evictions are 0 in these runs (we don’t hit the 100k cap). Usage vs quota is just natural variation.
+- **Strict quota (no borrowing):** Each tenant is capped at its quota; borrowed KV = 0. Evictions are rare. Good tail latency but idle capacity is unused.
+- **FairKV (quotas + borrowing + reclaim):**
+  - **Balanced:** Everyone under quota; borrowed KV = 0.
+  - **Burst attack:** A goes above quota, borrowed KV spikes for A only, evictions charged to A; B stays under quota.
+  - **Idle borrowing:** When B is idle, A’s usage and borrowed KV go up; when B becomes active, A’s borrowed KV drops to 0 and usage returns to the quota line (reclaim).
+
+We also compute **Jain’s fairness index** over per-tenant throughput (`py -m analysis.plots` prints it). FairKV keeps high throughput and strong fairness (e.g. Jain ≈ 0.9+ in idle borrowing). The main difference between policies is **how** they allocate and reclaim KV cache—the graphs show that quotas, borrowing, and reclaim are wired correctly.
+
+---
+
+## Screenshots and Artifacts
+
+| Folder | Contents |
+|--------|----------|
+| **screenshots/** | Run-time screenshots: Docker build, Uvicorn, Swagger UI, `/generate` response, load test terminal, analysis plots terminal, benchmark CSV. |
+| **docs/screenshots/** | All graphs produced by `py -m analysis.plots` (P95, evictions, global usage, tenant usage vs quota, borrowed KV). Committed so the README displays on GitHub. To refresh: run `py -m analysis.plots`, then copy `analysis_outputs/*.png` here. |
+
 
 ---
 
@@ -173,8 +226,6 @@ The graphs above can be used as-is or copied to `docs/screenshots/`.
 FairKV/
 ├── .env.example          # Env template (copy to .env)
 ├── .gitignore
-├── LICENSE               # MIT
-├── README.md
 ├── config.yaml           # Quotas, policy, LLM settings
 ├── requirements.txt
 ├── Dockerfile
@@ -182,26 +233,25 @@ FairKV/
 ├── load_test.py          # Benchmark runner → benchmark_results.csv
 ├── analysis/
 │   ├── __init__.py
-│   └── plots.py          # CSV → analysis_outputs/*.png (copy to docs/screenshots/ for README)
+│   └── plots.py          # CSV → analysis_outputs/*.png
 ├── docs/
 │   ├── ANALYSIS_GRAPHS.md
-│   └── screenshots/      # Optional portfolio images
+│   └── screenshots/      # Optional docs/portfolio images
 ├── fairkv/               # Core package
-│   ├── __init__.py
 │   ├── config.py
 │   ├── api/              # Routes
 │   ├── core/             # Tenant manager, LLM engine
 │   └── schemas/
+├── screenshots/          # Run-time screenshots (Docker, Swagger, load test, etc.)
 └── tests/
     ├── __init__.py
     └── test_api.py       # API tests (pytest)
 ```
 
-Run tests: `pytest tests/` (install pytest first: `pip install pytest`).
+**Run tests:** `pytest tests/` (install pytest: `pip install pytest`).
 
 ---
 
 ## License
 
 MIT.
-
